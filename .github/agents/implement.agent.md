@@ -168,7 +168,66 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Note: This command assumes a complete task breakdown exists in tasks.md. If tasks are incomplete or missing, suggest running `/tasks` first to regenerate the task list.
 
-10. **Check for extension hooks**: After completion validation, check if `.state/extensions.yml` exists in the project root.
+10. **Auto-create Pull Request** (integrated from git.pr agent):
+
+    After successful implementation validation, automatically create a GitHub Pull Request:
+
+    **Prerequisites Check**:
+    - Verify GitHub CLI (`gh`) is available: `gh --version`
+    - Verify `gh` is authenticated: `gh auth status`
+    - Verify we're in a git repository: `git rev-parse --is-inside-work-tree`
+    - Verify GitHub remote exists: `git config --get remote.origin.url` (must be github.com)
+
+    **If prerequisites fail**:
+    - Warn user with clear installation/authentication instructions
+    - Skip PR creation but continue to step 11
+    - Suggest manual PR creation via web UI
+
+    **PR Creation Execution**:
+    1. Get current branch: `git rev-parse --abbrev-ref HEAD`
+    2. Validate branch matches feature pattern (`feature/*` or `bugfix/*`)
+    3. Load feature spec from `docs/NNN-feature/spec.md`
+    4. Extract feature title (from H1 heading)
+    5. Extract feature summary (from Overview/Summary section)
+    6. Search spec for related issues (patterns: `#NNNN` or `issue #NNNN`)
+    
+    **Generate PR**:
+    - **Title format**: `[Feature NNN] <Feature Title>` for features or `[Bugfix NNN] <Issue Title>` for bugfixes
+    - **Body includes**:
+      ```markdown
+      ## Overview
+      <Feature summary from spec.md>
+      
+      ## Changes
+      - Complete specification and planning
+      - Implementation of all tasks
+      - Tests and documentation
+      
+      ## Related Issues
+      Closes #NNNN (if found)
+      
+      ## Artifacts
+      - Specification: docs/NNN-feature/spec.md
+      - Plan: docs/NNN-feature/plan.md
+      - Tasks: docs/NNN-feature/tasks.md
+      ```
+
+    **Commit & Push**:
+    - Check for uncommitted changes: `git status --porcelain`
+    - If uncommitted changes exist, commit: `git add . && git commit -m "Implementation: <feature title>"`
+    - Push branch: `git push -u origin <branch-name>`
+
+    **Create PR**:
+    - Execute: `gh pr create --title "<title>" --body "<body>" --head <branch-name> --base main`
+    - Output PR URL and number on success
+
+    **Graceful Degradation**:
+    - If GitHub CLI not installed: show installation instructions and manual web UI alternative
+    - If not authenticated: show `gh auth login` instruction
+    - If not a GitHub repo: skip PR creation silently
+    - If spec.md not found: create PR with generic template
+
+11. **Check for extension hooks**: After PR creation, check if `.state/extensions.yml` exists in the project root.
     - If it exists, read it and look for entries under the `hooks.after_implement` key
     - If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
     - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.

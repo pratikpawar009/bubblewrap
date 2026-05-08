@@ -70,23 +70,63 @@ Given that feature description, do this:
      - "Create a dashboard for analytics" → "analytics-dashboard"
      - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Branch creation** (optional, via hook):
+2. **Determine work type** (bugfix or feature):
 
-   If a `before_specify` hook ran successfully in the Pre-Execution Checks above, it will have created/switched to a git branch and output JSON containing `BRANCH_NAME` and `FEATURE_NUM`. Note these values for reference, but the branch name does **not** dictate the spec directory name.
+   Analyze the feature description to classify the work:
+   - **Bugfix indicators**: "fix", "bug", "issue", "crash", "error", "broken", "resolve", "patch", "regression", "problem"
+   - **Feature indicators**: "add", "create", "implement", "new", "feature", "enhance", "improve", "support"
+   - If description contains bugfix indicators → `WORK_TYPE = "bugfix"`
+   - If description contains feature indicators or is neutral → `WORK_TYPE = "feature"`
+   - Bugfix branches use prefix `bugfix/`
+   - Feature branches use prefix `feature/`
 
-   If the user explicitly provided `GIT_BRANCH_NAME`, pass it through to the hook so the branch script uses the exact value as the branch name (bypassing all prefix/suffix generation).
+3. **Create Git feature branch** (integrated from git.feature agent):
+
+   **Prerequisites**:
+   - Verify Git is available by running `git rev-parse --is-inside-work-tree 2>/dev/null`
+   - If Git is not available, warn the user: `[specify] Warning: Git repository not detected; skipped branch creation`
+   - If not in a Git repository, proceed without branch creation
+
+   **Branch numbering mode**:
+   - Determine the strategy by checking in this order:
+     1. `.state/extensions/git/git-config.yml` for `branch_numbering` value
+     2. `.state/init-options.json` for `branch_numbering` value (backward compatibility)
+     3. Default to `sequential` if neither exists
+
+   **Create the branch**:
+   - Run the appropriate platform script with the short name generated in Step 1:
+     - **Bash (sequential)**: `.state/extensions/git/scripts/bash/create-new-feature.sh --json --short-name "<short-name>" --work-type "<WORK_TYPE>" "<feature description>"`
+     - **Bash (timestamp)**: `.state/extensions/git/scripts/bash/create-new-feature.sh --json --timestamp --short-name "<short-name>" --work-type "<WORK_TYPE>" "<feature description>"`
+     - **PowerShell (sequential)**: `.state/extensions/git/scripts/powershell/create-new-feature.ps1 -Json -ShortName "<short-name>" -WorkType "<WORK_TYPE>" "<feature description>"`
+     - **PowerShell (timestamp)**: `.state/extensions/git/scripts/powershell/create-new-feature.ps1 -Json -Timestamp -ShortName "<short-name>" -WorkType "<WORK_TYPE>" "<feature description>"`
+   
+   **Branch naming result**:
+   - Sequential bugfix: `bugfix/003-short-name`
+   - Sequential feature: `feature/003-short-name`
+   - Timestamp bugfix: `bugfix/20260508-143022-short-name`
+   - Timestamp feature: `feature/20260508-143022-short-name`
+   
+   - **IMPORTANT**: Always include the JSON flag (`--json` or `-Json`) to parse output reliably
+   - The script outputs JSON containing `BRANCH_NAME` and `FEATURE_NUM`
+   - Note these values for reference, but the branch name does **not** dictate the spec directory name
+
+   **Graceful degradation**:
+   - If Git is not installed or branch creation fails, continue without branch creation and proceed to Step 4
+   - Still output `BRANCH_NAME` and `FEATURE_NUM` in the final summary if available
 
 3. **Create the spec feature directory**:
 
    Specs live under the default `docs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
 
+   **IMPORTANT**: The spec directory name and the git branch name are independent. Git uses its branch prefix (NNN for sequential, or YYYYMMDD-HHMMSS for timestamp), while the spec directory uses its own numbering.
+
    **Resolution order for `SPECIFY_FEATURE_DIRECTORY`**:
    1. If the user explicitly provided `SPECIFY_FEATURE_DIRECTORY` (e.g., via environment variable, argument, or configuration), use it as-is
    2. Otherwise, auto-generate it under `docs/`:
-      - Check `.state/init-options.json` for `branch_numbering`
+      - Check `.state/init-options.json` for `spec_numbering` (if present) or use same as `branch_numbering`
       - If `"timestamp"`: prefix is `YYYYMMDD-HHMMSS` (current timestamp)
       - If `"sequential"` or absent: prefix is `NNN` (next available 3-digit number after scanning existing directories in `docs/`)
-      - Construct the directory name: `<prefix>-<short-name>` (e.g., `003-user-auth` or `20260319-143022-user-auth`)
+      - Construct the directory name: `<prefix>-<short-name>` (e.g., `003-getifaddrs-twice` or `20260508-143022-getifaddrs-twice`)
       - Set `SPECIFY_FEATURE_DIRECTORY` to `docs/<directory-name>`
 
    **Create the directory and spec file**:
@@ -99,13 +139,13 @@ Given that feature description, do this:
        "feature_directory": "<resolved feature dir>"
      }
      ```
-     Write the actual resolved directory path value (for example, `docs/003-user-auth`), not the literal string `SPECIFY_FEATURE_DIRECTORY`.
+     Write the actual resolved directory path value (for example, `docs/003-getifaddrs-twice`), not the literal string `SPECIFY_FEATURE_DIRECTORY`.
      This allows downstream commands (`/plan`, `/tasks`, etc.) to locate the feature directory without relying on git branch name conventions.
 
    **IMPORTANT**:
    - You must only create one feature per `/specify` invocation
-   - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
-   - The spec directory and file are always created by this command, never by the hook
+   - The spec directory name and the git branch name are independent
+   - The spec directory and file are always created by this command
 
 4. Load `.state/templates/spec-template.md` to understand required sections.
 
@@ -229,6 +269,8 @@ Given that feature description, do this:
    d. **Update Checklist**: After each validation iteration, update the checklist file with current pass/fail status
 
 8. **Report completion** to the user with:
+   - `BRANCH_NAME` — the git branch name (if created successfully)
+   - `FEATURE_NUM` — the numeric or timestamp prefix used for the branch
    - `SPECIFY_FEATURE_DIRECTORY` — the feature directory path
    - `SPEC_FILE` — the spec file path
    - Checklist results summary
@@ -263,7 +305,7 @@ Given that feature description, do this:
        ```
    - If no hooks are registered or `.state/extensions.yml` does not exist, skip silently
 
-**NOTE:** Branch creation is handled by the `before_specify` hook (git extension). Spec directory and file creation are always handled by this core command.
+**NOTE:** Branch creation is integrated directly into this command (no hook required). Spec directory and file creation are always handled by this core command.
 
 ## Quick Guidelines
 
